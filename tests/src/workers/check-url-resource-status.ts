@@ -15,7 +15,26 @@ describe("checkUrlResourceStatus", () => {
   }
 
   before(async () => {
-    server = http.createServer((_req, res) => {
+    server = http.createServer((req, res) => {
+      const { pathname } = new URL(String(req.url), "http://localhost");
+      if (pathname === "/redirect") {
+        requests++;
+        res.writeHead(302, { location: "/page" });
+        res.end();
+        return;
+      }
+      if (pathname === "/refresh") {
+        requests++;
+        res.writeHead(200, { "content-type": "text/html" });
+        res.end('<meta http-equiv="refresh" content="0; url=/page">');
+        return;
+      }
+      if (pathname === "/page") {
+        requests++;
+        res.writeHead(200, { "content-type": "text/html" });
+        res.end('<h1 id="present">Page</h1>');
+        return;
+      }
       const status = statuses[requests] ?? statuses[statuses.length - 1];
       requests++;
       res.writeHead(status, { "content-type": "text/plain" });
@@ -69,6 +88,32 @@ describe("checkUrlResourceStatus", () => {
     assert.strictEqual(result.type, "error");
     assert.strictEqual(requests, 1);
   });
+
+  for (const path of ["redirect", "refresh"]) {
+    it(`checks the fragment on the page after a ${path}`, async () => {
+      const present = await checkUrlResourceStatus(
+        new URL(`${path}#present`, serverUrl()),
+        null,
+        { ...options, checkAnchor: true, maxRetries: 0 },
+      );
+      assert.strictEqual(present.type, "success");
+
+      const missing = await checkUrlResourceStatus(
+        new URL(`${path}#missing`, serverUrl()),
+        null,
+        { ...options, checkAnchor: true, maxRetries: 0 },
+      );
+      assert.deepStrictEqual(missing, {
+        type: "error",
+        error: {
+          type: "missing-anchor",
+          url: new URL("page", serverUrl()).href,
+          fragment: "missing",
+        },
+        url: new URL("page#missing", serverUrl()).href,
+      });
+    });
+  }
 });
 
 describe("checkUrlResourceStatus with a proxy", () => {
